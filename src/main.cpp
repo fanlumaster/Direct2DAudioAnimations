@@ -1,10 +1,13 @@
 #define NOMINMAX
 #include <windows.h>
+#include <debugapi.h>
 #include <d2d1.h>
+#include <d2d1helper.h>
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
 #include <ctime>
+#include <string>
 
 #pragma comment(lib, "d2d1")
 
@@ -23,6 +26,9 @@ ID2D1SolidColorBrush *g_barBrush = nullptr;
 ID2D1SolidColorBrush *g_bgBrush = nullptr;
 float g_levels[kBarCount] = {};
 DWORD g_startTick = 0;
+
+float g_scaleX = 1.0f;
+float g_scaleY = 1.0f;
 } // namespace
 
 template <typename T> void SafeRelease(T **obj)
@@ -48,9 +54,19 @@ bool EnsureRenderTarget(HWND hwnd)
 
     RECT rc{};
     GetClientRect(hwnd, &rc);
+
+    // 获取 DPI
+    UINT dpi = GetDpiForWindow(hwnd);
+    g_scaleX = dpi / 96.0f;
+    g_scaleY = dpi / 96.0f;
+    OutputDebugString((L"dpi: " + std::to_wstring(dpi) + L"\n").c_str());
+
     D2D1_SIZE_U size = D2D1::SizeU(rc.right - rc.left, rc.bottom - rc.top);
 
-    HRESULT hr = g_factory->CreateHwndRenderTarget(D2D1::RenderTargetProperties(), D2D1::HwndRenderTargetProperties(hwnd, size), &g_rt);
+    HRESULT hr = g_factory->CreateHwndRenderTarget(   //
+        D2D1::RenderTargetProperties(),               //
+        D2D1::HwndRenderTargetProperties(hwnd, size), //
+        &g_rt);
     if (FAILED(hr))
         return false;
 
@@ -58,7 +74,7 @@ bool EnsureRenderTarget(HWND hwnd)
     if (FAILED(hr))
         return false;
 
-    hr = g_rt->CreateSolidColorBrush(D2D1::ColorF(0.20f, 0.95f, 0.55f, 1.0f), &g_barBrush);
+    hr = g_rt->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White), &g_barBrush);
     return SUCCEEDED(hr);
 }
 
@@ -86,14 +102,25 @@ void DrawWave(HWND hwnd)
 
     RECT rc{};
     GetClientRect(hwnd, &rc);
-    const float w = static_cast<float>(rc.right - rc.left);
-    const float h = static_cast<float>(rc.bottom - rc.top);
+    // 要考虑到 dpi 缩放的影响
+    const float w = static_cast<float>(rc.right - rc.left) / g_scaleX;
+    const float h = static_cast<float>(rc.bottom - rc.top) / g_scaleX;
     const float centerY = h * 0.5f;
     const float step = w / static_cast<float>(kBarCount);
     const float barWidth = std::max(2.0f, step * 0.45f);
 
     g_rt->BeginDraw();
-    g_rt->FillRectangle(D2D1::RectF(0.0f, 0.0f, w, h), g_bgBrush);
+
+    g_rt->FillRectangle(               //
+        D2D1::RectF(0.0f, 0.0f, w, h), //
+        g_bgBrush);
+
+    // 中线
+    // g_rt->DrawLine(                //
+    //     D2D1::Point2F(0, centerY), //
+    //     D2D1::Point2F(w, centerY), //
+    //     g_barBrush,                // 临时用这个笔
+    //     1.0f);
 
     for (int i = 0; i < kBarCount; ++i)
     {
@@ -105,9 +132,7 @@ void DrawWave(HWND hwnd)
         }
         else
         {
-            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
-                D2D1::RectF(x - barWidth * 0.5f, centerY - half, x + barWidth * 0.5f, centerY + half),
-                barWidth * 0.5f, barWidth * 0.5f);
+            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(D2D1::RectF(x - barWidth * 0.5f, centerY - half, x + barWidth * 0.5f, centerY + half), barWidth * 0.5f, barWidth * 0.5f);
             g_rt->FillRoundedRectangle(rr, g_barBrush);
         }
     }
